@@ -40,7 +40,7 @@ const plural = (n, one, many = `${one}s`) => `${Number(n).toLocaleString()} ${n 
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 const when = (iso) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const length = (seconds) => seconds >= 3600 ? `${Math.floor(seconds / 3600)} hr ${Math.round((seconds % 3600) / 60)} min` : `${Math.max(1, Math.round(seconds / 60))} min`;
-const android = /Android/i.test(navigator.userAgent);
+const android = /Android/i.test(navigator.userAgent) && !window.groovemeltDemo; // the demo always plays in the page
 
 const PATHS = {
   home: '<path d="M4 11l8-7 8 7v9h-5.500v-6h-5v6H4z"/>',
@@ -1164,4 +1164,4 @@ async function start() {
   poll();
 }
 start();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && !window.groovemeltDemo) navigator.serviceWorker.register("sw.js").catch(() => {});

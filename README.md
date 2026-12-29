@@ -7,6 +7,8 @@ This application is designed to rate, organize and play the music you listen to 
 
 ![Now Playing](./docs/now-playing.png)
 
+Try the demo: https://leone.dev/groovemelt/
+
 ## Table of Contents
 - [Features](#features)
 - [Installation](#installation)
@@ -92,6 +94,7 @@ To open Groovemelt itself on your phone, run it on something that's always on, l
 | Now Playing and scratching | [groovemelt/static/stage.js](groovemelt/static/stage.js) |
 | Visualizers | [groovemelt/static/visuals.js](groovemelt/static/visuals.js) |
 | Playlists it comes with | [groovemelt/playlists.json](groovemelt/playlists.json) |
+| Demo site | [demo](demo) |
 | Desktop app and tray icon | [groovemelt/desktop.py](groovemelt/desktop.py) |
 
 Song matching uses related artists, genre, sound and lyrics. The genres, related artists and 30-second clips come from Deezer and the lyrics come from LRCLIB. Only the measurements are saved.

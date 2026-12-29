@@ -285,7 +285,7 @@ body[data-page=now] { overflow: hidden; }
 @media (max-width: 899px) { /* a small window: the picture floats over the corner, and leads on Now Playing */
   #deck .screen { right: 12px; bottom: 104px; width: 356px; }
   #deck .bar { padding-inline: 14px; gap: 10px; }
-  #deck :is(.volume, .time, [data-deck=back10], [data-deck=forward10]) { display: none; }
+  #deck :is(.volume, .time, [data-deck=back10], [data-deck=forward10]) { display: none !important; }
   .deck-on nav { padding-bottom: 104px; }
   body[data-page=now] #deck .screen { inset: 72px 14px auto; width: auto; height: 200px; aspect-ratio: auto; }
   body[data-page=now]:has(#deck:not([hidden], .aside)) .onstage { padding-top: 212px; }
