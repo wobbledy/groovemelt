@@ -1,0 +1,23 @@
+# Used by deploy.ps1. By hand on a Linux server: mkdir -p data && docker compose up -d --build
+services:
+  groovemelt:
+    build: .
+    container_name: groovemelt
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    environment:
+      TZ: ${TZ:-America/Chicago}  # your time zone, like Europe/London
+    volumes:
+      - ./data:/data
+  # Reaches the app from the internet without opening the router. Starts once .env holds a tunnel token.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: groovemelt-tunnel
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - groovemelt

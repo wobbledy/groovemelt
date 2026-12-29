@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "scripts": { "build": "node build.cjs && esbuild milk-src.js --bundle --minify --format=esm --outfile=../../groovemelt/static/milkdrop.js" },
+  "dependencies": { "butterchurn": "2.6.7", "butterchurn-presets": "2.4.7" },
+  "devDependencies": { "esbuild": "^0.28.2" }
+}
