@@ -122,7 +122,7 @@ pyinstaller --noconfirm packaging/groovemelt.spec
 iscc packaging/installer.iss
 ```
 
-Pushing a tag like `v1.0.1` builds the installer and adds it to a new release.
+Making a release with a tag like `v1.0.1` builds the installer and adds it to that release.
 
 Feel free to fork it, change it and send a pull request.
 
