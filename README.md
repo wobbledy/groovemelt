@@ -7,7 +7,7 @@ This application is designed to rate, organize and play the music you listen to 
 
 ![Now Playing](./docs/now-playing.png)
 
-Try the demo: https://leone.dev/groovemelt/
+Try the demo: https://wobbledy.github.io/groovemelt/
 
 ## Table of Contents
 - [Features](#features)
