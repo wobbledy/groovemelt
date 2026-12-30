@@ -152,7 +152,7 @@ export class Trip {
       this.wake += (this.target - this.wake) * ease;
       this.time += passed * (this.mode === "mellow" ? .45 + .4 * this.wake : 1.2 + 1.6 * this.wake);
       this.colors = this.colors.map((c, i) => c.map((v, k) => v + (this.next[i][k] - v) * ease));
-      if (this.resting) return;
+      if (this.resting || this.halted) return;
       if (this.wax) { // melting: the whole background is one of the visualizers, running down the page
         this.sound.listen(this.time * .6, true);
         for (const k of ["bass", "mid", "treble", "beat"]) this.sound[k] *= .35 + .65 * this.wake; // easy while nothing's playing
@@ -172,6 +172,7 @@ export class Trip {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   rest(on) { this.resting = on; } // a visualizer is covering it, so only the colors keep moving
+  halt(on) { this.halted = on; } // Driving mode: the picture stays, and nothing on it moves
   stirUp(amount) { this.time += Math.min(0.08, amount * 0.004); }
   playing(on) { this.target = on ? 1 : 0; }
   ripple(x, y, force = 1) {

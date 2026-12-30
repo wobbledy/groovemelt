@@ -8,7 +8,8 @@ const SVG = `<svg width="0" height="0" style="position:absolute" aria-hidden="tr
 
 export class Drip {
   constructor(calm) { this.calm = calm; }
-  get on() { return document.documentElement.dataset.trip === "melting" && !this.calm.matches; }
+  get on() { return !this.halted && document.documentElement.dataset.trip === "melting" && !this.calm.matches; }
+  halt(on) { this.halted = on; this.set(); }
   set() {
     clearInterval(this.timer);
     document.documentElement.classList.toggle("melting", this.on);

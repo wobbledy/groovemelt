@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
-from . import db, deezer, genres, library, listen, metrolist, similar, takeout, ytlive
+from . import db, deezer, discover, genres, library, listen, metrolist, similar, takeout, ytlive
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "groovemelt_session"
@@ -129,15 +129,17 @@ async def lifespan(app):
         print(f"Couldn't add the playlists in {library.PLAYLIST_FILE}: {error!r}", flush=True)
     port = sys.argv[sys.argv.index("--port") + 1] if "--port" in sys.argv[:-1] else "8090"
     print(f"\n  Open Groovemelt at http://localhost:{port}\n", flush=True)
-    watcher, listener = metrolist.Watcher(), listen.Listener()
+    watcher, listener, finder = metrolist.Watcher(), listen.Listener(), discover.Finder()
     if os.environ.get("GROOVEMELT_BACKGROUND", "1") == "1":
         watcher.start()
         listener.start()
+        finder.start()
         threading.Thread(target=scheduler, daemon=True, name="scheduler").start()
         threading.Thread(target=bundled_playlists, daemon=True, name="playlists").start()
     yield
     watcher.stop.set()
     listener.stop.set()
+    finder.stop.set()
     stopping.set()
 
 
@@ -275,6 +277,7 @@ def overview():
             "genres": [dict(r) for r in con.execute(
                 f"SELECT {library.GENRE} name, COUNT(*) songs FROM songs s GROUP BY 1 ORDER BY songs DESC")],
             "years": [r["y"] for r in con.execute("SELECT DISTINCT substr(day,1,4) y FROM plays ORDER BY y DESC")],
+            "discovery": discover.is_on(con),
             "devices": [dict(r) for r in con.execute("SELECT id, name, url, log_plays FROM devices ORDER BY id")],
             "youtube": {
                 "connected": bool(db.get_setting(con, "yt_session")),
@@ -611,6 +614,10 @@ def add_device(body: dict = Body(...)):
     device = {"name": name, "url": clean_url(body.get("url")), "token": token}
     metrolist.call(device, "now_playing", timeout=8)  # only save a device that works
     with db.writing() as con:
+        there = con.execute("SELECT id FROM devices WHERE url=?", (device["url"],)).fetchone()
+        if there:  # the same Metrolist again, so this is a new token for it rather than a second device
+            con.execute("UPDATE devices SET name=?, token=? WHERE id=?", (name, token, there["id"]))
+            return {"id": there["id"]}
         new = con.execute("INSERT INTO devices(name, url, token) VALUES(?,?,?)", (name, device["url"], token)).lastrowid
     return {"id": new}
 
@@ -782,9 +789,9 @@ def make_mix(body: dict = Body(...)):
                 listen.study(http, song_id)
         except Exception as error:
             print(f"Couldn't study song {song_id} yet: {error!r}", flush=True)
-    new_songs = bool(body.get("new_songs", True))
     radio = ytlive.radio(seed["video_id"]) if seed["video_id"] else []
     with db.reading() as con:
+        new_songs = bool(body.get("new_songs", discover.is_on(con)))  # with Music Discovery off, only your library plays
         queue = similar.build(con, song_id, size, radio, new_songs, body.get("dice"))
         for item in queue:
             if item["new"]:
@@ -830,6 +837,30 @@ def set_listening(body: dict = Body(...)):
     with db.writing() as con:
         db.set_setting(con, "listening", "1" if body.get("on") else "0")
     return {"ok": True, "app": "groovemelt"}
+
+
+# ---------- discovery ----------
+
+@app.get("/api/discovery")
+def discovery():
+    with db.reading() as con:
+        return discover.state(con)
+
+
+@app.patch("/api/discovery")
+def set_discovery(body: dict = Body(...)):
+    with db.writing() as con:
+        db.set_setting(con, "discovery", "1" if body.get("on") else "0")
+    return {"ok": True}
+
+
+@app.post("/api/discovery/find")
+def find_music():
+    """Looks for new songs now rather than at the next daily turn."""
+    try:
+        return {"added": discover.find()}
+    except discover.NothingFound as problem:
+        raise HTTPException(502, str(problem))
 
 
 # ---------- imports ----------

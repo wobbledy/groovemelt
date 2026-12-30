@@ -224,7 +224,7 @@ export class Visuals {
   // place() gives where the record is, colors() the palette, moment() the place in the song.
   constructor(box, sound, { place, colors, moment, trouble }) {
     Object.assign(this, { box, sound, place, colors, moment, trouble, name: "none", showing: null, on: false, layers: {} });
-    addEventListener("resize", () => this.fit());
+    addEventListener("resize", () => { this.fit(); this.drawn = null; if (this.still) this.run(); });
     document.addEventListener("visibilitychange", () => this.run());
   }
   layer(kind) {
@@ -289,19 +289,28 @@ export class Visuals {
       this.engine.setRendererSize(w, h);
     }
   }
+  halt(on) { this.still = on; this.run(); }
   run() {
     cancelAnimationFrame(this.frame);
     if (!this.on || document.hidden || this.showing === "none" || !this.showing) return;
+    if (this.still) { // Driving mode: one picture that holds still. A visualizer that hasn't run yet needs a moment to form.
+      for (let n = this.drawn === this.showing ? 0 : 40; n > 0; n--) this.draw(1 / 30);
+      return;
+    }
     let last = performance.now();
     const step = (now) => {
       this.frame = requestAnimationFrame(step);
       if (now - last < 15) return;
-      const seconds = Math.min(0.1, (now - last) / 1000), { at, playing } = this.moment();
+      this.draw(Math.min(0.1, (now - last) / 1000));
       last = now;
-      this.sound.listen(at, playing);
-      if (this.isOurs(this.showing)) this.melt?.draw(this.sound, seconds, this.colors(), this.place());
-      else this.engine?.render({ audioLevels: { timeByteArray: this.sound.wave, timeByteArrayL: this.sound.left, timeByteArrayR: this.sound.right }, elapsedTime: seconds });
     };
     this.frame = requestAnimationFrame(step);
+  }
+  draw(seconds) {
+    const { at, playing } = this.moment();
+    this.drawn = this.showing;
+    this.sound.listen(at, playing);
+    if (this.isOurs(this.showing)) this.melt?.draw(this.sound, seconds, this.colors(), this.place());
+    else this.engine?.render({ audioLevels: { timeByteArray: this.sound.wave, timeByteArrayL: this.sound.left, timeByteArrayR: this.sound.right }, elapsedTime: seconds });
   }
 }

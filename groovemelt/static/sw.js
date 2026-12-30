@@ -1,5 +1,5 @@
 // Keeps the app's own files available so it opens instantly. Library data always comes fresh from the server.
-const CACHE = "groovemelt-1";
+const CACHE = "groovemelt-2";
 const FILES = ["./", "style.css", "app.js", "deck.js", "timeline.js", "trip.js", "stage.js", "visuals.js", "sound.js", "scratch.js", "drip.js", "milkdrop.js", "archivo.woff2", "spicy-rice.woff2", "icon.svg", "manifest.webmanifest"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(

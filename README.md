@@ -23,10 +23,12 @@ Try the demo: https://wobbledy.github.io/groovemelt/
 - Import your full listening history from Google Takeout, and keep likes and playlists synced with YouTube Music
 - Rate songs, tag them for different moods and build playlists that fill themselves
 - Play a song and it keeps going with songs like it. It also shows you why it picked each one
+- Turn on Music Discovery and it finds up to 10 new songs a day based on what you like
 - Drag the record to scratch it
 - 12 visualizers, including some classic Milkdrop ones
 - Melting mode, where the covers sag and the pages drip off the screen
 - Stats for any stretch of time
+- Driving mode, with big buttons, a still record and a screen that stays on
 - Control Metrolist on your Android phone from your computer
 
 ## Installation
@@ -77,6 +79,8 @@ To open Groovemelt itself on your phone, run it on something that's always on, l
 1. From Windows, `.\deploy.ps1 you@your-server` copies it to an Ubuntu server and starts it with Docker. Run the same line again to update it.
 2. Put it behind an https address. The deploy script can set up a Cloudflare Tunnel if you paste in a tunnel token. Add a login in front of it, like Cloudflare Access, since it's your personal library.
 3. Open that address in Chrome on your phone and choose **Add to Home screen**, then **Install**.
+
+On Android it plays through Metrolist when your server can reach your phone, which means the same Wi-Fi. Anywhere else, choose **Play it here** and Groovemelt plays the song itself for as long as it's on the screen.
 
 ## How it's built
 - **Backend:** Python, FastAPI and SQLite

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from groovemelt import db, deezer, genres, library, listen, main, metrolist, similar, takeout, ytlive
+from groovemelt import db, deezer, discover, genres, library, listen, main, metrolist, similar, takeout, ytlive
 from tests.fake_metrolist import TOKEN, FakeMetrolist
 
 
@@ -375,7 +375,7 @@ def test_mix_follows_the_signals(app, web, monkeypatch):
         assert listen.study(web, song)
     monkeypatch.setattr(ytlive, "radio", lambda video: [
         {"video_id": "newsong0001", "title": "Island Feeling", "artists": ["Rebelution"], "album": "", "duration": 200, "thumb": None}])
-    mix = app.post("/api/mix", json={"song_id": ids["Worth It"], "dice": 1}).json()
+    mix = app.post("/api/mix", json={"song_id": ids["Worth It"], "dice": 1, "new_songs": True}).json()
     first, new = mix["items"][0], [i for i in mix["items"] if i["new"]]
     assert first["song"]["title"] == "Habit" and first["score"] > 0.8
     assert "Similar artists" in first["why"] and first["parts"]["subject"] > 0.8
@@ -736,3 +736,74 @@ def test_seeking_waits_for_a_metrolist_that_can(app):
         return phone.op_now_playing({})
     phone.op_set_playback = set_playback
     assert app.post(f"/api/devices/{device}/seek", json={"position": 42.7}).json()["position_seconds"] == 42
+
+
+def track(n, title, artist, album="Album"):
+    return {"video_id": f"found{n:06d}", "title": title, "artists": [artist], "album": album, "duration": 200, "thumb": None}
+
+
+def test_discovery_adds_songs_that_fit(app, monkeypatch):
+    ids = add_songs(("Loved", "Mine"), ("Bad", "Hated"), ("Owned", "Friend"), ("Gone", "X"))
+    app.patch("/api/songs", json={"ids": [ids["Loved"]], "change": {"rating": 5}})
+    app.patch("/api/songs", json={"ids": [ids["Bad"]], "change": {"rating": 1}})
+    app.post("/api/songs/delete", json={"ids": [ids["Gone"]]})
+    asked = []
+    monkeypatch.setattr(ytlive, "radio", lambda video, wait=7: asked.append(video) or [
+        track(1, "Owned", "Friend"), track(2, "Gone", "X"), track(3, "More", "Hated"), track(4, "Fan Upload", "Someone", ""),
+        track(5, "Nice (Live)", "Stage"), track(6, "Fresh", "New Band"), track(7, "Second", "New Band"), track(8, "Also", "Other Band")])
+    state = app.get("/api/discovery").json()
+    assert not state["on"] and state["songs"] == [] and not app.get("/api/overview").json()["discovery"]
+    app.patch("/api/discovery", json={"on": True})
+    assert app.post("/api/discovery/find").json() == {"added": 2}
+    assert asked == [db_video(ids["Loved"])]
+    found = app.get("/api/discovery").json()
+    assert found["on"] and {(s["title"], s["because"]) for s in found["songs"]} == {("Fresh", "Loved"), ("Also", "Loved")}
+    fresh, also = (next(s["id"] for s in found["songs"] if s["title"] == t) for t in ("Fresh", "Also"))
+    app.patch("/api/songs", json={"ids": [fresh], "change": {"rating": 4}})  # rated, so it's simply one of yours now
+    app.post("/api/songs/delete", json={"ids": [also]})
+    left = app.get("/api/discovery").json()
+    assert left["songs"] == [] and left["kept"] == 1
+    assert app.post("/api/discovery/find").json() == {"added": 1}  # Second: Fresh is owned now, and Also stays gone
+    assert [s["title"] for s in app.get("/api/discovery").json()["songs"]] == ["Second"]
+
+
+def db_video(song_id):
+    with db.reading() as con:
+        return con.execute("SELECT video_id FROM songs WHERE id=?", (song_id,)).fetchone()[0]
+
+
+def test_mixes_stay_in_the_library_unless_discovery_is_on(app, monkeypatch):
+    monkeypatch.setattr(listen, "study", lambda http, song: True)
+    monkeypatch.setattr(ytlive, "radio", lambda video, wait=7: [track(1, "Stranger", "Nobody")])
+    ids = add_songs(*[(f"Tune {n}", f"Band {n}") for n in range(6)])
+    app.patch("/api/songs", json={"ids": list(ids.values()), "change": {"genre": "Reggae"}})
+    mix = lambda: [i["new"] for i in app.post("/api/mix", json={"song_id": ids["Tune 0"]}).json()["items"]]
+    assert not any(mix())
+    app.patch("/api/discovery", json={"on": True})
+    assert any(mix())
+
+
+def test_discovery_waits_its_turn(app, monkeypatch):
+    finder = discover.Finder()
+    assert not finder.due()
+    app.patch("/api/discovery", json={"on": True})
+    assert finder.due()
+    with db.writing() as con:
+        db.set_setting(con, "discovery_last", db.now_iso())
+    assert not finder.due()
+    with db.writing() as con:
+        db.set_setting(con, "discovery_last", "2026-01-01T00:00:00Z")
+    assert finder.due()
+    ids = add_songs(*[(f"Find {n}", f"Act {n}") for n in range(discover.WAITING)])
+    with db.writing() as con:
+        con.execute("UPDATE songs SET plays=0")
+        con.executemany("INSERT INTO discoveries VALUES(?,?,'')", [(i, db.now_iso()) for i in ids.values()])
+    assert not finder.due() and app.get("/api/discovery").json()["holding"]
+    monkeypatch.setattr(ytlive, "radio", lambda video, wait=7: [])
+    assert app.post("/api/discovery/find").status_code == 502
+
+
+def test_adding_the_same_metrolist_again_only_changes_its_token(app):
+    fake = FakeMetrolist()
+    first, again = (app.post("/api/devices", json={"name": n, "url": fake.url, "token": TOKEN}).json()["id"] for n in ("Pixel", "Phone"))
+    assert first == again and [d["name"] for d in app.get("/api/overview").json()["devices"]] == ["Phone"]

@@ -48,6 +48,20 @@
   const card = (p) => { const s = inList(p); return { id: p.id, name: p.name, kind: p.kind, songs: s.length, seconds: s.reduce((n, x) => n + (x.duration || 0), 0), covers: s.slice(0, 4).map((x) => ({ thumb: x.thumb, video_id: x.video_id })) }; };
   const genres = () => Object.entries(Object.groupBy ? Object.groupBy(songs.values(), (s) => s.genre) : [...songs.values()].reduce((g, s) => ((g[s.genre] ||= []).push(s), g), {})).map(([name, list]) => ({ name, songs: list.length })).sort((a, b) => b.songs - a.songs);
 
+  // ---------- discovery ----------
+  const FINDS = [["T0RvPYRRRbE", "Sleepyhead", "Passion Pit", "Alternative", 170, "Kids"], ["LcNXG-6SqWA", "Cola", "CamelPhat, Elderbrook", "Electronic", 229, "Innerbloom"], ["jMxd04d2Yk8", "Amber", "311", "Rock", 213, "Closer to the Sun"],
+    ["X572Mp_r46E", "Rest of My Life", "SOJA", "Reggae", 347, "World on Fire"], ["7xzU9Qqdqww", "Pursuit Of Happiness (feat. MGMT)", "Kid Cudi", "Hip hop", 284, "Kids"]];
+  let discovering = false;
+  function findMore() {
+    const found = FINDS.splice(0);
+    for (const [video_id, title, artist, genre, duration, because] of found) { const id = nextId++; songs.set(id, { id, video_id, title, artist, genre, duration, because, rating: 0, favorite: 0, tags: [], album: "", thumb: null, yt_liked: 0, note: "", genre_is_mine: 0, plays: 0, last_played: null, first_played: null }); }
+    return { added: found.length };
+  }
+  function discovery() {
+    const all = [...songs.values()].filter((s) => s.because), left = all.filter((s) => !s.rating && !s.favorite);
+    return { on: discovering, songs: left, kept: all.filter((s) => s.rating >= 3 || s.favorite).length, looking: false, a_day: 10, holding: false };
+  }
+
   function home() {
     const [latest, ...recent] = find({}, "recent"), crates = [{ key: "recent", name: "Played recently", songs: recent.slice(0, 12) }], month = count(iso(60), iso(0));
     crates.push({ key: "repeat", name: "On repeat", songs: find().sort((a, b) => (month.get(b.id) || 0) - (month.get(a.id) || 0)).slice(0, 12) });
@@ -87,7 +101,7 @@
   const ROUTES = [
     [/^GET session$/, () => ({ has_password: true, signed_in: true, same_computer: false })],
     [/^GET overview$/, () => ({ songs: songs.size, rated: find({ min_rating: 1 }).length, favorites: find({ favorite: 1 }).length, tags: tags.map((t) => ({ ...t, songs: find({ tags: [t.id] }).length })), genres: genres(),
-      years: [...new Set(plays.map((p) => p.day.slice(0, 4)))].sort().reverse(), devices: [], youtube: { connected: false, last_sync: null, auto: true } })],
+      years: [...new Set(plays.map((p) => p.day.slice(0, 4)))].sort().reverse(), discovery: discovering, devices: [], youtube: { connected: false, last_sync: null, auto: true } })],
     [/^GET home$/, home],
     [/^POST songs\/search$/, (m, b) => { const all = find(b, b.sort); return { total: all.length, songs: all.slice(b.offset || 0, (b.offset || 0) + (b.limit || 100)) }; }],
     [/^PATCH songs$/, (m, b) => edit(b.ids, b.change)],
@@ -113,8 +127,11 @@
     [/^POST tags$/, (m, b) => { tags.push({ id: nextId++, name: b.name }); return { id: nextId - 1 }; }],
     [/^PATCH tags\/(\d+)$/, (m, b) => { tags.find((t) => t.id === Number(m[1])).name = b.name; return { ok: true }; }],
     [/^DELETE tags\/(\d+)$/, (m) => { tags = tags.filter((t) => t.id !== Number(m[1])); for (const s of songs.values()) s.tags = s.tags.filter((t) => t !== Number(m[1])); return { ok: true }; }],
+    [/^GET discovery$/, discovery],
+    [/^PATCH discovery$/, (m, b) => { discovering = b.on; return { ok: true }; }],
+    [/^POST discovery\/find$/, findMore],
     [/^POST mix$/, (m, b) => {
-      const list = data.mixes[b.song_id].filter((i) => songs.has(i.id)), turn = nextMix++ % 3; // a new mix starts from a different pick
+      const list = (data.mixes[b.song_id] || Object.keys(data.feel).slice(0, 12).map((id) => ({ id: Number(id), score: 0.5, parts: { artists: 0.3, genre: 0.5, sound: 0.6, subject: null, together: 0, radio: 0 }, why: ["Sounds alike"] }))).filter((i) => songs.has(i.id)), turn = nextMix++ % 3; // a new mix starts from a different pick
       return { seed: songs.get(b.song_id), items: [...list.slice(turn), ...list.slice(0, turn)].map((i) => ({ ...i, new: false, song: songs.get(i.id) })), radio: false, listening: listening(), weights: data.weights };
     }],
     [/^POST mix\/save$/, (m, b) => { const p = { id: nextId++, name: b.name, kind: "manual", rules: {}, songs: b.songs.map((s) => s.id) }; playlists.push(p); return { id: p.id }; }],

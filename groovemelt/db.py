@@ -99,6 +99,10 @@ CREATE TABLE IF NOT EXISTS song_traits(
   song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
   genres TEXT NOT NULL DEFAULT '[]', tempo REAL, sound TEXT, subjects TEXT, studied_at TEXT NOT NULL
 );
+-- Songs that Music Discovery added, and the song of yours each one came from.
+CREATE TABLE IF NOT EXISTS discoveries(
+  song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE, found_at TEXT NOT NULL, because TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS artist_links(artist_key TEXT PRIMARY KEY, related TEXT NOT NULL);
 -- What the user deleted. Kept so a sync or import doesn't bring it back, and so it can be put back.
 CREATE TABLE IF NOT EXISTS deleted_songs(

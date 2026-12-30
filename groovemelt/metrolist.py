@@ -103,7 +103,7 @@ class Watcher(threading.Thread):
 
     def check(self):
         with db.reading() as con:
-            devices = con.execute("SELECT * FROM devices WHERE log_plays=1").fetchall()
+            devices = con.execute("SELECT * FROM devices WHERE log_plays=1 GROUP BY url").fetchall()  # added twice still counts once
         for device in devices:
             if time.monotonic() < self.next_check.get(device["id"], 0):
                 continue

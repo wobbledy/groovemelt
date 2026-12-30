@@ -1,4 +1,4 @@
-// The player for this computer: the picture, a control bar that never hides, and what's up next.
+// Groovemelt's own player: the picture, a control bar that never hides, and what's up next.
 // YouTube's own embedded player makes the sound. Everything you press is ours.
 //
 // Keys: Space or K play and pause, J and L skip 10 seconds, arrows left and right 5 seconds, M mute, N next, B back.

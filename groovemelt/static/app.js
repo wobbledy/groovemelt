@@ -55,6 +55,8 @@ const PATHS = {
   heart: '<path d="M12 20.500S3.500 15.500 3.500 9.300A4.600 4.600 0 0 1 12 6.900a4.600 4.600 0 0 1 8.500 2.400c0 6.200-8.500 11.200-8.500 11.200z"/>',
   play: '<path d="M8 5l11 7-11 7z"/>', pause: '<path d="M8 5v14M16 5v14" stroke-width="4"/>',
   next: '<path d="M6 5l9 7-9 7zM18.500 5v14"/>', previous: '<path d="M18 5l-9 7 9 7zM5.500 5v14"/>',
+  discover: '<circle cx="12" cy="12" r="9"/><path d="M15.500 8.500l-2 5-5 2 2-5z"/>',
+  drive: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.500"/><path d="M3.500 10.500l6 .800M20.500 10.500l-6 .800M12 14.500V21"/>',
   up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   back: '<path d="M15 5l-7 7 7 7"/>', forward: '<path d="M9 5l7 7-7 7"/>',
   trash: '<path d="M4 7h16M9.500 7V4.500h5V7M6.500 7l1 12.500h9l1-12.500M10 11v5M14 11v5"/>',
@@ -168,9 +170,10 @@ const metrolistLink = (video) => `intent://music.youtube.com/watch?v=${video}#In
 const connected = () => !!device && !!now && !now.error;
 const deviceName = () => info?.devices.find((d) => d.id === device)?.name || "your phone";
 
-// On a computer, Play plays here and the round phone button sends it to Metrolist. On Android, Play is Metrolist.
-let deck = null;
-const target = (el) => el?.dataset.to || (deck ? "here" : "phone");
+// On a computer, Play plays here and the round phone button sends it to Metrolist. On Android, Play is Metrolist,
+// unless you've chosen Groovemelt under Setup, or for now because Metrolist couldn't be reached.
+let deck = null, hereForNow = false;
+const target = (el) => el?.dataset.to || (android && !hereForNow && saved.get("playOn", "metrolist") !== "here" ? "phone" : "here");
 const phone = (act, data = "", verb = "Play on") => !android && html`<button class="to-phone" data-act="${act}" data-to="phone" ${new Safe(data)} aria-label="${verb} ${deviceName()}" title="${verb} ${deviceName()}">${icon("phone")}</button>`;
 let onPhone = saved.get("onPhone", []); // what was last sent to the phone from here, so it can be brought back
 
@@ -181,27 +184,27 @@ async function play(songs, { to = target(), start = 0 } = {}) {
   const rest = songs.slice(start).filter((s) => s.video_id).slice(0, 500);
   await send(rest, { text: rest.length === 1 ? "Playing" : `Playing ${plural(rest.length, "song")}` });
 }
-// Makes sure Metrolist can be controlled. If it can't, says what to do, and carries on by itself once it can.
-let waiting = null;
-const openMetrolist = "intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.metrolist.music;end";
-async function reachPhone(retry, song) {
+// Makes sure Metrolist can be controlled. If it can't, offers the two things that work anyway.
+async function reachPhone(playHere, song) {
   if (device) await poll(); // it may have come back since the last look
   if (connected()) return true;
   if (!android) { toast(device ? "Open Metrolist on your phone first, with its Remote API on." : "Connect Metrolist under Setup first."); return false; }
-  waiting = { retry, until: Date.now() + 180000 };
-  const go = await popUp(device ? html`<form method="dialog" class="sheet"><h2>Metrolist is asleep</h2><p>Open it once, then switch back here. ${song.title} starts by itself.</p>
-      <div class="row end"><button type="button" class="btn" data-act="cancel-ask">Cancel</button><button class="btn main" value="ok">Open Metrolist</button></div></form>`
-    : html`<form method="dialog" class="sheet"><h2>Play from here?</h2><p>Connect Metrolist once. After that you pick and control everything here, and it plays in the background.</p>
-      <div class="row end"><a class="btn" href="${metrolistLink(song.video_id)}">Just open it in Metrolist</a><button class="btn main" value="ok">Connect Metrolist</button></div></form>`);
-  if (!go) { waiting = null; return false; }
-  if (device) location.href = openMetrolist;
-  else { waiting = null; location.hash = "setup"; setTimeout(() => { const part = $("#metrolist"); if (part) { $("details", part).open = true; part.scrollIntoView({ behavior: "smooth" }); } }, 900); }
+  // Opening a song by its link is the one thing Metrolist always accepts, from anywhere.
+  await popUp(html`<form method="dialog" class="sheet"><h2>${device ? "Can't reach Metrolist" : "Where should it play?"}</h2>
+      <p>${device ? "Metrolist has to be open, and your phone on your home Wi-Fi, before Groovemelt can control it." : "Groovemelt can control Metrolist once you connect it, which takes a few minutes."}</p>
+      <div class="stack choices"><button class="btn main" value="here">Play it here</button><p class="quiet">Works anywhere, as long as Groovemelt stays on the screen.</p>
+      <button class="btn" value="open">Open this song in Metrolist</button><p class="quiet">Works anywhere, and keeps playing with the screen off.</p>
+      ${!device && html`<button class="btn" value="setup">Connect Metrolist</button>`}<button class="btn" value="">Cancel</button></div></form>`);
+  const choice = $("#ask").returnValue;
+  if (choice === "here") { hereForNow = true; await playHere(); }
+  else if (choice === "open") location.href = metrolistLink(song.video_id);
+  else if (choice === "setup") location.hash = "setup/metrolist";
   return false;
 }
 // Sends songs to Metrolist.
 async function send(songs, { text = "Playing", said, more, label } = {}) {
   const only = () => { location.href = metrolistLink(songs[0].video_id); };
-  if (!connected() && !(await reachPhone(() => send(songs, { text, said, more, label }), songs[0]))) return;
+  if (!connected() && !(await reachPhone(() => play(songs, { to: "here" }), songs[0]))) return;
   try {
     await api(`devices/${device}/play`, { method: "POST", body: { videos: songs.map((s) => s.video_id), shuffle: false } });
     onPhone = songs.slice(0, 100).map(({ id, video_id, title, artist, thumb }) => ({ id, video_id, title, artist, thumb }));
@@ -216,9 +219,8 @@ async function send(songs, { text = "Playing", said, more, label } = {}) {
 
 // ---------- mixes ----------
 let mix = null;
-const fresh = () => saved.get("freshSongs", true);
 const buildMix = async (id) => {
-  mix = await api("mix", { method: "POST", body: { song_id: id, new_songs: fresh() } });
+  mix = await api("mix", { method: "POST", body: { song_id: id } });
   keep([mix.seed, ...mix.items.filter((i) => !i.new).map((i) => i.song)]);
   return mix;
 };
@@ -231,7 +233,7 @@ async function playMix(song, to = target()) {
     if (made) deck.extend(made.items.map((i) => i.song), token);
     return;
   }
-  if (!connected() && !(await reachPhone(() => playMix(song, to), song))) return;
+  if (!connected() && !(await reachPhone(() => playMix(song, "here"), song))) return;
   toast(`Finding songs like ${song.title}`);
   try { await buildMix(song.id); } catch (error) { console.warn(error.message); return send([song], { text: `Playing ${song.title}` }); }
   await startMix("phone");
@@ -272,7 +274,7 @@ async function mixPage(id) {
   draw(html`<header class="hero mixhero"><button class="sleeve" data-act="open-song" data-song="${seed.id}" aria-label="Open ${seed.title}"><img alt="" src="${cover(seed)}"><span class="peek">${vinyl(LANES)}</span></button><div>
       <p class="quiet">Songs like</p><h1>${seed.title}</h1><p class="quiet">${seed.artist}</p>
       <div class="row"><button class="btn main" data-act="start-mix">${icon("play", true)}Play</button>${phone("start-mix")}<button class="btn" data-act="new-mix">New mix</button><button class="btn" data-act="save-mix">Save as playlist</button></div>
-      <label class="check"><input type="checkbox" data-change="fresh" ${fresh() ? new Safe("checked") : ""}> Mix in songs I don't have</label></div></header>
+      <label class="check"><input type="checkbox" data-change="discovery" ${info.discovery ? new Safe("checked") : ""}> Music Discovery: mix in songs I don't have</label></div></header>
     ${l.studied < l.songs && html`<p class="status" style="margin-bottom:20px">Groovemelt has got to know ${l.studied.toLocaleString()} of your ${plural(l.songs, "song")} so far. Mixes keep improving as it works through the rest.</p>`}
     ${items.length ? html`<ul class="songs mixlist">${items.map(row)}</ul>` : html`<p class="empty">Nothing similar turned up yet. Import more music, or try again once Groovemelt has listened to more of your library.</p>`}
     <h2 class="group">How it chooses</h2>
@@ -302,11 +304,6 @@ async function poll({ patient = false } = {}) {
   now.at = performance.now();
   drawPlayer();
   // Being off is normal and stays quiet. Only coming online is worth a word.
-  if (!now.error && waiting) { // it just woke up, and a song was waiting for it
-    const { retry, until } = waiting;
-    waiting = null;
-    if (Date.now() < until) return void guard(retry);
-  }
   if (!now.error && (!wasOn || device !== before)) toast(`Metrolist connected on ${info.devices.find((d) => d.id === device)?.name}`);
 }
 // Moves the progress line along between checks.
@@ -350,6 +347,7 @@ function drawPlayer() {
   document.documentElement.style.setProperty("--bar", active ? `${bar.offsetHeight}px` : mineIsOn ? `${$("#deck .bar").offsetHeight}px` : "0px");
   document.body.classList.toggle("deck-on", mineIsOn);
   stage?.update();
+  drawHero();
   const here = deck?.song, showing = here || now?.library_song;
   if (showing && ["home", "library", "playlists", "setup"].includes(page())) aura(cover(showing));
   trip.playing?.(!!(deck?.playing || now?.is_playing));
@@ -395,13 +393,75 @@ async function homePage() {
   const crate = (c) => html`<section class="crate"><h2>${c.name}</h2><ul>${c.songs.map(single)}</ul></section>`;
   const [first, ...rest] = shelf.crates;
   if (page() !== "home") return;
-  draw(html`${latest ? html`<header class="hero mixhero homehero"><button class="sleeve" data-act="play-one" data-song="${latest.id}" aria-label="Play ${latest.title}"><img alt="" src="${cover(latest)}"><span class="peek">${vinyl(LANES)}</span></button><div>
-      <p class="quiet">Last played</p><h1>${latest.title}</h1><p class="quiet">${latest.artist}</p>
-      <div class="row"><button class="btn main" data-act="play-one" data-song="${latest.id}">${icon("play", true)}Play again</button><button class="btn" data-act="surprise">${icon("dice")}Surprise me</button></div></div></header>` : html`<div class="top"><h1>Home</h1></div>`}
+  draw(html`${hero() || html`<div class="top"><h1>Home</h1></div>`}
     ${first && crate(first)}
     ${full.length > 0 && html`<section class="crate"><h2>Your playlists</h2><ul>${full.map((p) => html`<li><button class="single" data-act="play-card" data-id="${p.id}" aria-label="Play ${p.name}">${mosaic(p.covers)}<b class="cut">${p.name}</b><span class="cut quiet">${plural(p.songs, "song")}</span></button></li>`)}</ul></section>`}
     ${rest.map(crate)}`);
   aura(cover(playing()?.song || latest || first.songs[0]));
+}
+
+// The top of Home: what's on, or what was on last.
+function hero() {
+  const on = playing()?.song, song = on || shelf?.latest;
+  if (!song) return "";
+  const act = on ? new Safe('data-act="open-now"') : html`data-act="play-one" data-song="${song.id}"`;
+  return html`<header class="hero mixhero homehero" data-key="${song.video_id}${on ? "+" : ""}"><button class="sleeve" ${act} aria-label="${on ? "Show" : "Play"} ${song.title}"><img alt="" src="${cover(song)}"><span class="peek">${vinyl(LANES)}</span></button><div>
+      <p class="quiet">${on ? "On now" : "Last played"}</p><h1>${song.title}</h1><p class="quiet">${song.artist}</p>
+      <div class="row"><button class="btn main" ${act}>${on ? "Show player" : html`${icon("play", true)}Play again`}</button><button class="btn" data-act="surprise">${icon("dice")}Surprise me</button></div></div></header>`;
+}
+function drawHero() {
+  const old = $(".homehero"), view = old && String(hero());
+  if (view && !view.includes(`data-key="${old.dataset.key}"`)) old.outerHTML = view;
+}
+
+// ---------- discover ----------
+let finds = { songs: [] };
+async function discoverPage() {
+  finds = await api("discovery");
+  keep(finds.songs);
+  if (page() !== "discover") return;
+  const row = (s) => html`<li data-row="${s.id}"><img class="thumb" loading="lazy" alt="" src="${cover(s)}">
+      <button class="open" data-act="open-song" data-song="${s.id}"><b class="cut">${s.title}</b><span class="cut">${s.artist}</span></button>
+      <span class="why">${s.because && `Because of ${s.because}`}</span>${stars(s)}${heart(s)}
+      <button class="icon" data-act="play-one" data-song="${s.id}" aria-label="Play ${s.title}">${icon("play", true)}</button>
+      <button class="icon" data-act="delete-song" data-song="${s.id}" aria-label="Delete ${s.title}">${icon("trash")}</button></li>`;
+  draw(html`<div class="top"><h1>Music Discovery</h1></div>
+    <label class="switch"><input type="checkbox" role="switch" data-change="discovery" ${finds.on ? new Safe("checked") : ""}><span><b>${finds.on ? "On" : "Off"}</b>
+      <span class="quiet">${finds.on ? `Up to ${finds.a_day} new songs a day join your library, picked from what you like, and mixes include songs you don't have.` : "Mixes stick to your library, and nothing new is added."}</span></span></label>
+    ${finds.on && finds.holding && html`<p class="status">It's holding off until you've listened to some of these.</p>`}
+    <div class="row tools">${finds.songs.length > 0 && html`<button class="btn main" data-act="play-finds">${icon("play", true)}Play these</button>${phone("play-finds")}`}${finds.on && html`<button class="btn" data-act="find-music" id="find-music">Find more now</button>`}</div>
+    ${finds.songs.length ? html`<h2 class="group">New to you</h2><p class="quiet">Rate one or favorite it and it's settled in. Delete one and it won't come back.</p><ul class="songs mixlist finds">${finds.songs.map(row)}</ul>`
+      : html`<div class="empty"><h2>${finds.kept ? "All caught up" : "Nothing found yet"}</h2><p>${finds.on ? "New songs show up here as they're found." : "Turn it on and it starts looking right away."}</p></div>`}
+    ${finds.kept > 0 && html`<p class="quiet">You've kept ${plural(finds.kept, "song")} it found.</p>`}`);
+  if (finds.songs[0] && !playing()) aura(cover(finds.songs[0]));
+}
+
+// ---------- driving mode ----------
+// Big buttons, nothing that moves, and a screen that stays on for as long as Groovemelt is the app in front.
+let driving = false, awake = null;
+async function stayAwake() {
+  if (!driving || awake || document.hidden) return;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    if (!driving) return void lock.release();
+    awake = lock;
+    lock.addEventListener("release", () => { if (awake === lock) awake = null; });
+  } catch { toast(navigator.wakeLock ? "This device wouldn't keep the screen on. Battery saver can cause this." : "This browser can't keep the screen on."); }
+}
+document.addEventListener("visibilitychange", stayAwake); // Android lets go of the screen whenever another app is opened
+function setDriving(on) {
+  driving = on;
+  document.body.classList.toggle("driving", on);
+  trip.halt(on);
+  drip.halt(on);
+  stage.halt(on);
+  drawPlayer();
+  if (on) stayAwake(); else { awake?.release(); awake = null; }
+}
+// What driving mode offers when nothing is on: the Driving playlist first, if there is one.
+async function drivePicks() {
+  const lists = (await api("playlists").catch(() => [])).filter((p) => p.songs), first = (p) => (/driv|road|car\b/i.test(p.name) ? 0 : p.name === "Favorites" ? 1 : 2);
+  return html`<h1 class="song-title">Pick something</h1><div class="picks">${lists.sort((a, b) => first(a) - first(b)).slice(0, 3).map((p) => html`<button class="btn" data-act="play-card" data-id="${p.id}">${p.name}</button>`)}<button class="btn" data-act="surprise">Surprise me</button></div>`;
 }
 
 // ---------- rate ----------
@@ -794,8 +854,10 @@ async function setupPage() {
           <p class="quiet">This is as sensitive as your Google password. It's stored only on your server, isn't included in backups, and signing out of that Google session cancels it.</p><button class="btn main">Connect</button></form>`}
     </div></section>
     <section id="metrolist"><h2>Metrolist</h2><div class="stack">
+      ${android && html`<label class="field">Play songs on this phone with<select data-change="play-on">${[["metrolist", "Metrolist"], ["here", "Groovemelt"]].map(([k, v]) => html`<option value="${k}" ${saved.get("playOn", "metrolist") === k ? new Safe("selected") : ""}>${v}</option>`)}</select></label>
+        <p class="quiet">Metrolist keeps playing with the screen off, but Groovemelt can only control it on your home Wi-Fi. Groovemelt plays anywhere, as long as it stays on the screen.</p>`}
       ${info.devices.map((d) => html`<div class="status row"><div class="grow"><b>${d.name}</b><p class="quiet">${d.url}</p><p class="quiet" data-status="${d.id}">Checking</p></div><label class="check"><input type="checkbox" data-change="log" data-id="${d.id}" ${d.log_plays ? new Safe("checked") : ""}> Record plays</label><button class="btn" data-act="remove-device" data-id="${d.id}">Remove</button></div>`)}
-      <p>Connect Metrolist on your phone, and you pick and control everything here while it plays in the background, with its own lock screen controls. Your phone needs to be on your home Wi-Fi.</p>
+      <p>Connect Metrolist on your phone, and you pick and control everything here while it plays in the background, with its own lock screen controls. Your phone needs to be on your home Wi-Fi. Add each copy of Metrolist once; every device you open Groovemelt on shares it.</p>
       <details class="wide"><summary>How to connect a device</summary><ol>
         <li>Install Metrolist 14.2 or later on the device and keep it open.</li>
         <li>In its settings go to Integrations, then Remote API, and turn on Enable remote API and Allow other devices.</li>
@@ -896,7 +958,23 @@ const actions = {
     await send(rest, { said: `Playing ${rest[0].title}` });
   },
   "close-now"() { if (before) history.back(); else location.replace("#home"); },
-  surprise() {
+  drive() {
+    if (driving && page() === "now") { setDriving(false); if (!playing()) actions["close-now"](); return; }
+    if (!driving) setDriving(true);
+    openNow();
+  },
+  "play-finds": (el) => play(finds.songs, { to: target(el) }),
+  async "find-music"() {
+    const button = $("#find-music");
+    if (button) { button.disabled = true; button.textContent = "Looking for music"; }
+    try {
+      const { added } = await api("discovery/find", { method: "POST" });
+      toast(added ? `Found ${plural(added, "new song")}` : "Nothing new turned up this time");
+    } finally { if (page() === "discover") await discoverPage(); }
+  },
+  async surprise() {
+    shelf ||= await api("home");
+    keep(shelf.crates.flatMap((c) => c.songs));
     const all = shelf.crates.flatMap((c) => c.songs);
     return playMix(all[Math.floor(Math.random() * all.length)] || shelf.latest);
   },
@@ -1080,7 +1158,14 @@ document.addEventListener("change", (e) => guard(async () => {
   }
   else if (d.change === "mode") { rating.mode = el.value; saved.set("mode", el.value); rating.song = null; rating.queue = []; rating.history = []; await ratePage(); }
   else if (d.change === "device") { device = Number(el.value); saved.set("device", device); await poll(); if (page() === "playlist") await route(); }
-  else if (d.change === "fresh") { saved.set("freshSongs", el.checked); await buildMix(mix.seed.id); await mixPage(mix.seed.id); }
+  else if (d.change === "discovery") {
+    await api("discovery", { method: "PATCH", body: { on: el.checked } });
+    info.discovery = el.checked;
+    if (page() === "mix") { await buildMix(mix.seed.id); return void await mixPage(mix.seed.id); }
+    await discoverPage();
+    if (el.checked && !finds.songs.length) await actions["find-music"]();
+  }
+  else if (d.change === "play-on") { saved.set("playOn", el.value); hereForNow = false; toast(el.value === "here" ? "Songs play in Groovemelt on this phone" : "Songs play in Metrolist on this phone"); }
   else if (d.change === "listening") await api("listening", { method: "PATCH", body: { on: el.checked } });
   else if (d.change === "auto-sync") await api("youtube", { method: "PATCH", body: { auto: el.checked } });
   else if (d.change === "log") await api(`devices/${d.id}`, { method: "PATCH", body: { log_plays: el.checked } });
@@ -1100,9 +1185,10 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---------- pages ----------
-const PAGES = { home: ["Home", homePage], library: ["Library", libraryPage], playlists: ["Playlists", playlistsPage], rate: ["Rate", ratePage], stats: ["Stats", statsPage], setup: ["Setup", setupPage] };
+const PAGES = { home: ["Home", homePage], library: ["Library", libraryPage], playlists: ["Playlists", playlistsPage], rate: ["Rate", ratePage], discover: ["Discover", discoverPage], stats: ["Stats", statsPage], setup: ["Setup", setupPage] };
 const page = () => location.hash.slice(1).split("/")[0] || "home";
 const draw = (content) => { $("main").innerHTML = content; };
+function showMetrolist() { const part = $("#metrolist"); if (!part) return; if (!info.devices.length) $("details", part).open = true; part.scrollIntoView(); }
 let lastHash = null;
 let shown = null; // the page under the Now Playing screen
 async function route() {
@@ -1121,7 +1207,8 @@ async function route() {
   await refresh();
   const id = Number(location.hash.split("/")[1]);
   if (name === "playlist") await playlistPage(id); else if (name === "mix") await mixPage(id); else await (PAGES[name] || PAGES.home)[1]();
-  if (lastHash !== location.hash) scrollTo(0, 0);
+  if (location.hash === "#setup/metrolist") showMetrolist();
+  else if (lastHash !== location.hash) scrollTo(0, 0);
   lastHash = location.hash;
 }
 addEventListener("hashchange", () => guard(() => drip.over(route)));
@@ -1140,26 +1227,24 @@ async function start() {
     root.innerHTML = html`<div class="signin"><div class="record spin"><div class="disc">${vinyl(LANES)}<img class="art" alt="" src="icon.svg"></div><span class="sheen"></span></div><form data-form="signin"><h1>Groovemelt</h1><label class="field">${session.has_password ? "Password" : "Create a password"}<input type="password" name="password" required autocomplete="${session.has_password ? "current-password" : "new-password"}" minlength="${session.has_password ? 1 : 8}"></label>${!session.has_password && html`<p class="quiet">You'll use it once on each device. At least 8 characters.</p>`}<p id="problem" role="alert" style="color:#ff9a88"></p><button class="btn main">${session.has_password ? "Sign in" : "Get started"}</button></form></div>`;
     $("input", root).focus(); return;
   }
-  root.innerHTML = html`<div class="frame"><nav aria-label="Main"><span class="name">Groovemelt</span>${Object.entries(PAGES).map(([key, [label]]) => html`<a href="#${key}">${icon(key)}${label}</a>`)}</nav><main></main></div>
-    <section id="stage" aria-label="Now playing" hidden></section>${!android && html`<aside id="deck" aria-label="Player" hidden></aside>`}<div id="player" hidden></div>
+  root.innerHTML = html`<div class="frame"><nav aria-label="Main"><span class="name">Groovemelt</span>${Object.entries(PAGES).map(([key, [label]]) => html`<a href="#${key}">${icon(key)}${label}</a>${key === "discover" && html`<button data-act="drive">${icon("drive")}Drive</button>`}`)}</nav><main></main></div>
+    <section id="stage" aria-label="Now playing" hidden></section><aside id="deck" aria-label="Player" hidden></aside><div id="player" hidden></div>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="wax" viewBox="0 0 400 400">${vinyl(LANES)}</symbol></svg>`;
   shown = null;
-  stage = new Stage($("#stage"), { html, icon, cover, stars, heart, saved, toast, trip, calm, playing, later, record: (song) => record(song, true, true), feel: (id) => api(`songs/${id}/feel`) });
-  if (!android) {
-    deck?.close();
-    deck = new Deck($("#deck"), {
-      html, icon, cover, stars, heart, phone, toast, saved,
-      changed: () => { document.title = deck?.song && deck.playing ? `${deck.song.title}, ${deck.song.artist}` : "Groovemelt"; drawPlayer(); },
-      alternates: (song) => api(`alternates?${new URLSearchParams({ video_id: song.video_id, title: song.title, artist: song.artist })}`).then((r) => r.videos).catch(() => []),
-      async played(song, at, total) {
-        const { song: now } = await api("plays", { method: "POST", body: { video_id: song.video_id, title: song.title, artist: song.artist, album: song.album, duration: total, position: at } }).catch(() => ({}));
-        if (!now) return;
-        keep([now]);
-        deck.queue.forEach((s, i) => { if (s.video_id === song.video_id) deck.queue[i] = now; });
-        if (!song.id && deck.song === now) deck.draw();
-      },
-    });
-  }
+  stage = new Stage($("#stage"), { html, icon, cover, stars, heart, saved, toast, trip, calm, playing, later, picks: drivePicks, places: ["home", "library", "playlists", "setup"].map((key) => [key, PAGES[key][0]]), record: (song) => record(song, true, true), feel: (id) => api(`songs/${id}/feel`) });
+  deck?.close();
+  deck = new Deck($("#deck"), {
+    html, icon, cover, stars, heart, phone, toast, saved,
+    changed: () => { document.title = deck?.song && deck.playing ? `${deck.song.title}, ${deck.song.artist}` : "Groovemelt"; drawPlayer(); },
+    alternates: (song) => api(`alternates?${new URLSearchParams({ video_id: song.video_id, title: song.title, artist: song.artist })}`).then((r) => r.videos).catch(() => []),
+    async played(song, at, total) {
+      const { song: now } = await api("plays", { method: "POST", body: { video_id: song.video_id, title: song.title, artist: song.artist, album: song.album, duration: total, position: at } }).catch(() => ({}));
+      if (!now) return;
+      keep([now]);
+      deck.queue.forEach((s, i) => { if (s.video_id === song.video_id) deck.queue[i] = now; });
+      if (!song.id && deck.song === now) deck.draw();
+    },
+  });
   await guard(route);
   poll();
 }

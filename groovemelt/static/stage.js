@@ -12,7 +12,9 @@ export class Stage {
     Object.assign(this, { box, tools, sound: new Sound(), key: null, turned: 0, held: null });
     const { html, icon, saved } = tools;
     box.innerHTML = html`<div class="show"></div>
-      <header><button class="icon" data-act="close-now" aria-label="Back" title="Back (Esc)">${icon("down")}</button><span class="grow"></span>
+      <header><details class="menu"><summary class="icon" aria-label="Go to" title="Go to">${icon("down")}</summary><div>${tools.places.map(([key, name]) => html`<a href="#${key}">${icon(key)}${name}</a>`)}</div></details><span class="grow"></span>
+        <button class="btn main stop-drive" data-act="drive">Stop driving</button>
+        <button class="icon start-drive" data-act="drive" aria-label="Driving mode" title="Driving mode">${icon("drive")}</button>
         <label class="picker"><span>Visualizer</span><select aria-label="Visualizer">${Object.entries(VISUALS).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select></label>
         <button class="icon" data-stage="wide" aria-label="Fill the screen" title="Fill the screen">${icon("full")}</button></header>
       <div class="onstage"><div class="spot"></div><div class="words"></div><div class="later"></div></div>`;
@@ -47,12 +49,21 @@ export class Stage {
     this.visuals.start();
     this.last = performance.now();
     const spin = (now) => {
+      if (this.still) return;
       this.frame = requestAnimationFrame(spin);
       this.turn(Math.min(0.1, (now - this.last) / 1000));
       this.last = now;
     };
-    this.frame = requestAnimationFrame(spin);
+    this.spin = () => { cancelAnimationFrame(this.frame); this.last = performance.now(); this.turn(0); this.frame = requestAnimationFrame(spin); };
+    this.spin();
     this.stir();
+  }
+  // Driving mode: the record and the visualizer hold still.
+  halt(on) {
+    this.still = on;
+    this.key = this.words = null; // the words are laid out differently
+    this.visuals.halt(on);
+    if (this.open) { this.update(); this.spin(); this.stir(); }
   }
   leave() {
     if (!this.open) return;
@@ -66,17 +77,20 @@ export class Stage {
     document.body.classList.remove("idle");
   }
   // With a visualizer on, everything but the record, the name and the player bows out after a few quiet seconds.
+  // Not on a phone, where there's no mouse to bring it back.
   stir() {
     if (!this.open) return;
     document.body.classList.remove("idle");
     clearTimeout(this.idle);
+    if (this.still || matchMedia("(pointer: coarse), (max-width: 899px)").matches) return;
     this.idle = setTimeout(() => { if (this.open && this.visuals.showing !== "none" && !this.held) document.body.classList.add("idle"); }, 4500);
   }
 
   // Redraws the song when it changes, or when its rating does. The record is only replaced for a new song.
   update() {
     const now = this.tools.playing(), song = now?.song;
-    if (!this.open || !song) return;
+    if (!this.open) return;
+    if (!song) return void this.nothing();
     const { html, cover, stars, heart, record } = this.tools, key = song.video_id;
     if (key !== this.key) {
       this.key = key;
@@ -97,6 +111,16 @@ export class Stage {
     if (this.list !== list) { this.list = list; this.$(".later").innerHTML = list; }
   }
 
+  // Driving mode can be turned on before anything plays, so it offers a few big buttons.
+  async nothing() {
+    if (this.key === "nothing" || !this.still) return;
+    this.key = "nothing";
+    this.list = this.words = null;
+    this.$(".spot").innerHTML = this.$(".later").innerHTML = "";
+    const view = await this.tools.picks();
+    if (this.key === "nothing") this.$(".words").innerHTML = view;
+  }
+
   // ---------- the record ----------
 
   turn(seconds) {
@@ -113,7 +137,7 @@ export class Stage {
   angle(e) { const r = this.held.box; return Math.atan2(e.clientY - r.y - r.height / 2, e.clientX - r.x - r.width / 2) * 180 / Math.PI; }
   grab(e) {
     const spot = e.target.closest(".record"), now = this.tools.playing();
-    if (!spot || !now || this.held || e.button) return;
+    if (!spot || !now || this.held || this.still || e.button) return;
     const box = spot.getBoundingClientRect();
     if (Math.hypot(e.clientX - box.x - box.width / 2, e.clientY - box.y - box.height / 2) > box.width / 2) return;
     e.preventDefault();
